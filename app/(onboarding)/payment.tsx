@@ -1,61 +1,100 @@
 import { useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Alert, Modal } from 'react-native';
 import { useRouter } from 'expo-router';
 import { supabase } from '@/services/supabase';
+import { WebView } from 'react-native-webview';
+
+// This should ideally come from a config or the backend
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
 
 // Pricing from project spec
-const PRICE = '299.00'; // Early bird price
+const PRICE = 299.00; // Early bird price
 
 export default function Payment() {
   const [loading, setLoading] = useState(false);
+  const [showWebView, setShowWebView] = useState(false);
+  const [checkoutUrl, setCheckoutUrl] = useState('');
   const router = useRouter();
 
   const handlePayment = async () => {
     if (loading) return;
     setLoading(true);
 
-    // --- Hubtel Integration Placeholder ---
-    // 1. Make a request to your backend (Bun/Elysia) to create a payment session with Hubtel.
-    // 2. Your backend returns a Hubtel checkout URL.
-    // 3. Open this URL in a WebView (e.g., using react-native-webview).
-    // 4. Hubtel processes the payment and sends a webhook to your backend.
-    // 5. Your backend verifies the webhook, and if successful, updates the user's 'paid' status.
-    //
-    // For now, we will simulate a successful payment directly.
-    
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('User not found. Please log in again.');
 
-      const { error } = await supabase
-        .from('users')
-        .update({ paid: true, payment_ref: 'simulated_payment_ref' })
-        .eq('id', user.id);
+      // Call your backend to initiate the payment
+      const response = await fetch(`${API_URL}/payments/initiate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user.id,
+          amount: PRICE,
+          // In a real app, you'd collect this from the user
+          momoPhone: user.phone, 
+          network: 'MTN', // Or determine this dynamically
+        }),
+      });
 
-      if (error) throw error;
+      const data = await response.json();
 
-      Alert.alert(
-        'Payment Successful!',
-        'Welcome to WAEC Beast Mode. Your daily quizzes will start tomorrow morning.'
-      );
-      
-      // Navigate to the main home screen
-      router.replace('/(home)');
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to initiate payment.');
+      }
+
+      setCheckoutUrl(data.checkoutUrl);
+      setShowWebView(true);
 
     } catch (error: any) {
-      Alert.alert('Error', error.message || 'Payment simulation failed.');
+      Alert.alert('Error', error.message || 'Could not start payment process.');
     } finally {
       setLoading(false);
     }
   };
 
+  const handleWebViewNavigation = (navState: any) => {
+    const { url } = navState;
+    if (!url) return;
+
+    // Check for deep link redirects
+    if (url.startsWith('waecbeastmode://payment/success')) {
+      setShowWebView(false);
+      Alert.alert(
+        'Payment Successful!',
+        'Welcome to WAEC Beast Mode. Your daily quizzes will start tomorrow morning.'
+      );
+      router.replace('/(home)');
+    }
+
+    if (url.startsWith('waecbeastmode://payment/cancelled')) {
+      setShowWebView(false);
+      Alert.alert('Payment Cancelled', 'You can try again anytime.');
+    }
+  };
+
   return (
     <View style={styles.container}>
-      <Text style={styles.price}>GH₵ {PRICE}</Text>
+      <Modal
+        visible={showWebView}
+        onRequestClose={() => setShowWebView(false)}
+        animationType="slide"
+      >
+        <WebView
+          source={{ uri: checkoutUrl }}
+          onNavigationStateChange={handleWebViewNavigation}
+          style={{ flex: 1, marginTop: 40 }}
+        />
+        <TouchableOpacity onPress={() => setShowWebView(false)} style={styles.closeButton}>
+            <Text style={styles.closeButtonText}>Close</Text>
+        </TouchableOpacity>
+      </Modal>
+
+      <Text style={styles.price}>GH₵ {PRICE.toFixed(2)}</Text>
       <Text style={styles.description}>One-time payment for full access until WASSCE 2026.</Text>
       
       <TouchableOpacity style={styles.button} onPress={handlePayment} disabled={loading}>
-        <Text style={styles.buttonText}>{loading ? 'Processing...' : 'Pay Now'}</Text>
+        <Text style={styles.buttonText}>{loading ? 'Connecting...' : 'Pay Now'}</Text>
       </TouchableOpacity>
 
       <Text style={styles.secureNote}>
@@ -86,7 +125,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   button: {
-    backgroundColor: '#28a745', // Green for payment
+    backgroundColor: '#28a745',
     paddingVertical: 15,
     width: '100%',
     borderRadius: 8,
@@ -101,5 +140,15 @@ const styles = StyleSheet.create({
     marginTop: 20,
     fontSize: 12,
     color: '#888',
+  },
+  closeButton: {
+    padding: 15,
+    backgroundColor: '#f0f0f0',
+    alignItems: 'center',
+  },
+  closeButtonText: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#333',
   }
 });

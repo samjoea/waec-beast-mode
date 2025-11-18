@@ -1,34 +1,40 @@
 import { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { supabase } from '@/services/supabase';
+import { useAuthStore } from '@/stores/authStore';
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
 
 export default function VerifyOtp() {
   const [token, setToken] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const { phone } = useLocalSearchParams<{ phone: string }>();
+  const setSession = useAuthStore((state) => state.setSession);
 
   const handleVerifyOtp = async () => {
     if (loading || !phone) return;
     setLoading(true);
 
     try {
-      const { error, data } = await supabase.auth.verifyOtp({
-        phone,
-        token,
-        type: 'sms',
+      const response = await fetch(`${API_URL}/auth/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone, token }),
       });
 
-      if (error) {
-        throw error;
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || 'Invalid OTP.');
       }
       
-      // On successful verification, Supabase sets the session.
-      // We can now navigate to the onboarding or home screen.
+      // Save the session to the Zustand store
+      setSession(data.session);
+
       Alert.alert('Success!', 'Your number has been verified.');
       
-      // Check if user profile is complete, for now, assume new user.
+      // Navigate to the onboarding flow
       router.replace('/(onboarding)/programme');
 
     } catch (error: any) {

@@ -1,65 +1,67 @@
-import { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator } from 'react-native';
+import { useState } from 'react';
+import { View, Text, StyleSheet, ActivityIndicator, RefreshControl, ScrollView } from 'react-native';
 import DailyButton from './daily-button';
-import { User } from '@supabase/supabase-js';
-import { supabase } from '@/services/supabase';
+import { api } from '@/services/api';
+import { useFocusEffect } from 'expo-router';
+import React from 'react';
+import { useAuthStore } from '@/stores/authStore';
 
-type AppUser = {
+type UserData = {
   name: string;
   streak: number;
+  daily_set_completed: boolean;
 };
 
 export default function HomeScreen() {
-  const [user, setUser] = useState<AppUser | null>(null);
+  const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const session = useAuthStore((state) => state.session);
 
-  useEffect(() => {
-    const fetchUserData = async () => {
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session) throw new Error('Not authenticated');
+  const fetchUserData = async () => {
+    try {
+      if (!session) throw new Error('Not authenticated');
+      const data = await api.get('/user/me/dashboard');
+      setUserData(data);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-        const { data, error } = await supabase
-          .from('users')
-          .select('name, streak')
-          .eq('id', session.user.id)
-          .single();
-
-        if (error) throw error;
-        if (data) setUser(data);
-
-      } catch (e: any) {
-        setError(e.message);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchUserData();
-  }, []);
+  // Fetch data when the screen comes into focus
+  useFocusEffect(
+    React.useCallback(() => {
+      setLoading(true);
+      fetchUserData();
+    }, [session]) // Rerun if session changes
+  );
 
   if (loading) {
     return <ActivityIndicator style={styles.centered} size="large" />;
   }
 
-  if (error || !user) {
+  if (error || !userData) {
     return <Text style={styles.centered}>{error || 'Could not load user data.'}</Text>;
   }
 
   return (
-    <View style={styles.container}>
+    <ScrollView 
+      contentContainerStyle={styles.container}
+      refreshControl={<RefreshControl refreshing={loading} onRefresh={fetchUserData} />}
+    >
       <View style={styles.header}>
-        <Text style={styles.greeting}>Hello, {user.name || 'Student'}!</Text>
+        <Text style={styles.greeting}>Hello, {userData.name}!</Text>
         <View style={styles.streakContainer}>
-          <Text style={styles.streakNumber}>{user.streak}</Text>
+          <Text style={styles.streakNumber}>{userData.streak}</Text>
           <Text style={styles.streakEmoji}>🔥</Text>
         </View>
       </View>
       <View style={styles.content}>
-        <DailyButton completed={false} />
+        <DailyButton completed={userData.daily_set_completed} />
       </View>
-    </View>
+    </ScrollView>
   );
 }
 

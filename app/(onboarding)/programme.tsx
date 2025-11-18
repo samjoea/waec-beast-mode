@@ -1,4 +1,4 @@
-import { supabase } from '@/services/supabase';
+import { api } from '@/services/api';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -14,16 +14,7 @@ export default function SelectProgramme() {
     setLoading(true);
 
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('User not found. Please log in again.');
-
-      const { error } = await supabase
-        .from('users')
-        .update({ programme })
-        .eq('id', user.id);
-
-      if (error) throw error;
-
+      await api.put('/user/programme', { programme });
       router.push('/(onboarding)/subjects');
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Failed to save programme.');

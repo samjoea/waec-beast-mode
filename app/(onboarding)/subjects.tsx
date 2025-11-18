@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
-import { supabase } from '@/services/supabase';
+import { api } from '@/services/api';
 
 interface Subject {
   id: string;
@@ -10,7 +10,6 @@ interface Subject {
 }
 
 export default function SelectSubjects() {
-  const [allSubjects, setAllSubjects] = useState<Subject[]>([]);
   const [coreSubjects, setCoreSubjects] = useState<Subject[]>([]);
   const [electiveSubjects, setElectiveSubjects] = useState<Subject[]>([]);
   const [selectedElectiveIds, setSelectedElectiveIds] = useState<string[]>([]);
@@ -21,31 +20,16 @@ export default function SelectSubjects() {
   useEffect(() => {
     const fetchSubjects = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) {
-          router.replace('/(auth)');
-          return;
-        }
+        // Fetch all subjects and user's selected subjects concurrently
+        const [allSubjectsData, userSelectedIds] = await Promise.all([
+          api.get('/user/subjects'),
+          api.get('/user/me/subjects')
+        ]);
 
-        // Fetch all subjects
-        const { data: subjectsData, error: subjectsError } = await supabase
-          .from('subjects')
-          .select('*')
-          .order('name', { ascending: true });
-
-        if (subjectsError) throw subjectsError;
-        setAllSubjects(subjectsData || []);
-        setCoreSubjects(subjectsData?.filter(s => s.category === 'Core') || []);
-        setElectiveSubjects(subjectsData?.filter(s => s.category === 'Elective') || []);
-
-        // Fetch user's previously selected subjects
-        const { data: userSelectedSubjects, error: userSubjectsError } = await supabase
-          .from('user_subjects')
-          .select('subject_id')
-          .eq('user_id', user.id);
-
-        if (userSubjectsError) throw userSubjectsError;
-        setSelectedElectiveIds(userSelectedSubjects?.map(s => s.subject_id) || []);
+        const allSubjects: Subject[] = allSubjectsData || [];
+        setCoreSubjects(allSubjects.filter(s => s.category === 'Core'));
+        setElectiveSubjects(allSubjects.filter(s => s.category === 'Elective'));
+        setSelectedElectiveIds(userSelectedIds || []);
 
       } catch (error: any) {
         Alert.alert('Error', error.message || 'Failed to load subjects.');
@@ -75,32 +59,10 @@ export default function SelectSubjects() {
     setSaving(true);
 
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('User not found. Please log in again.');
-
-      // Get IDs of core subjects
       const coreSubjectIds = coreSubjects.map(s => s.id);
       const finalSelectedSubjectIds = [...coreSubjectIds, ...selectedElectiveIds];
 
-      // Delete existing user_subjects entries
-      const { error: deleteError } = await supabase
-        .from('user_subjects')
-        .delete()
-        .eq('user_id', user.id);
-
-      if (deleteError) throw deleteError;
-
-      // Insert new user_subjects entries
-      const userSubjectInserts = finalSelectedSubjectIds.map(subject_id => ({
-        user_id: user.id,
-        subject_id: subject_id,
-      }));
-
-      const { error: insertError } = await supabase
-        .from('user_subjects')
-        .insert(userSubjectInserts);
-
-      if (insertError) throw insertError;
+      await api.put('/user/me/subjects', { subjectIds: finalSelectedSubjectIds });
 
       router.push('/(onboarding)/payment');
     } catch (error: any) {

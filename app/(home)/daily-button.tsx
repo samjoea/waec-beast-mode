@@ -20,10 +20,7 @@ export default function DailyButton({ completed }: DailyButtonProps) {
   }
 
   const handlePress = () => {
-    // The project spec mentions a separate /daily route.
-    // This is not yet implemented, so we'll just log for now.
-    console.log('Navigate to /daily/index.tsx');
-    // router.push('/daily'); 
+    router.push('/daily'); 
   };
 
   return (
