@@ -1,0 +1,5 @@
+# bunfig.toml
+# Bun configuration file
+
+[install]
+# auto-install-peers = true
